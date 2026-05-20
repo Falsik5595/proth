@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="ru" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Интерактивное Программирование</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: { primary: '#10b981', secondary: '#8b5cf6', accent: '#f59e0b', codebg: '#1e1e1e' },
+                    animation: {
+                        'fade-in': 'fadeIn 0.4s ease-out forwards',
+                        'bounce-slow': 'bounce 3s infinite',
+                        'pulse-fast': 'pulse 1s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                    },
+                    keyframes: {
+                        fadeIn: {
+                            '0%': { opacity: '0', transform: 'translateY(10px)' },
+                            '100%': { opacity: '1', transform: 'translateY(0)' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&family=Fira+Code:wght@400;600&display=swap');
+        
+        body { font-family: 'Inter', sans-serif; background-color: #f8fafc; color: #1e293b; transition: background-color 0.3s, color 0.3s; }
+        .dark body { background-color: #0f172a; color: #f8fafc; }
+        .code-font { font-family: 'Fira Code', monospace; }
+        
+        /* Background Canvas */
+        #bg-canvas { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: -2; background: linear-gradient(to bottom right, #f8fafc, #e2e8f0); }
+        .dark #bg-canvas { background: linear-gradient(to bottom right, #020617, #0f172a); }
+
+        /* Glassmorphism */
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.7); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.5); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.05);
+        }
+        .dark .glass-panel {
+            background: rgba(30, 41, 59, 0.75); border: 1px solid rgba(148, 163, 184, 0.1); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+        }
+
+        .hidden-content { display: none; }
+        .active-content { display: block; animation: fadeIn 0.4s ease-out forwards; }
+        
+        /* Quiz Styles */
+        .quiz-option { cursor: pointer; transition: all 0.2s ease; border-width: 2px; }
+        .quiz-option:hover { transform: translateY(-2px); border-color: #10b981; }
+        .selected-option { background-color: rgba(16, 185, 129, 0.15) !important; border-color: #10b981 !important; }
+        .correct-answer { background-color: rgba(16, 185, 129, 0.2) !important; border-color: #10b981 !important; }
+        .wrong-answer { background-color: rgba(239, 68, 68, 0.2) !important; border-color: #ef4444 !important; }
+
+        /* Sidebar */
+        #sidebar { transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1); z-index: 40; }
+        #sidebar.closed { transform: translateX(-100%); }
+
+        /* Code Block Mockup */
+        .code-window { background: #1e1e1e; border-radius: 0.75rem; overflow: hidden; box-shadow: 0 10px 25px rgba(0,0,0,0.3); border: 1px solid #333; }
+        .code-header { background: #2d2d2d; padding: 0.5rem 1rem; display: flex; gap: 0.5rem; align-items: center; border-bottom: 1px solid #444; }
+        .dot { width: 12px; height: 12px; border-radius: 50%; }
+        .dot.red { background: #ff5f56; } .dot.yellow { background: #ffbd2e; } .dot.green { background: #27c93f; }
+        .code-content { padding: 1rem; color: #d4d4d4; font-size: 0.9rem; line-height: 1.5; overflow-x: auto; }
+
+        /* Highlight logic blocks */
+        .hl-active { background: rgba(16, 185, 129, 0.2); border-left: 3px solid #10b981; padding-left: 0.5rem; transition: all 0.3s; }
+        .hl-inactive { border-left: 3px solid transparent; padding-left: 0.5rem; opacity: 0.4; transition: all 0.3s; }
+
+        /* Array visualizer */
+        .array-item { display: inline-flex; align-items: center; justify-content: center; width: 3rem; height: 3rem; background: #3b82f6; color: white; font-weight: bold; font-size: 1.5rem; border-radius: 0.5rem; margin-right: 0.5rem; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+        .array-item-enter { animation: popIn 0.3s forwards; }
+        @keyframes popIn { 0% { transform: scale(0); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+
+        /* Bug Game */
+        #bug { position: absolute; font-size: 1.5rem; cursor: pointer; transition: top 1s linear, left 1s linear; user-select: none; z-index: 10; }
+        
+        #confetti-canvas { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 9999; }
+    </style>
+</head>
+<body class="antialiased min-h-screen overflow-x-hidden">
+
+    <canvas id="bg-canvas"></canvas>
+    <canvas id="confetti-canvas"></canvas>
+
+    <nav class="glass-panel fixed w-full z-50 top-0 transition-all duration-300 border-b border-gray-200/50 dark:border-gray-800/50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <div class="flex items-center">
+                    <button id="sidebar-toggle" class="mr-4 p-2 rounded-xl hover:bg-gray-200/50 dark:hover:bg-gray-700/50 focus:outline-none transition-colors">
+                        <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+                        </svg>
+                    </button>
+                    <div class="cursor-pointer flex items-center gap-3" onclick="showPage('home')">
+                        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-green-400 to-emerald-600 flex items-center justify-center text-white font-black code-font text-xl shadow-lg shadow-green-500/30">{ }</div>
+                        <span class="font-black text-2xl tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-green-500 to-teal-500 code-font">CodeLab</span>
+                    </div>
+                </div>
+                <div>
+                    <button id="theme-toggle" class="p-2.5 rounded-full bg-white/50 dark:bg-gray-800/50 hover:bg-gray-200 dark:hover:bg-gray-700 transition-all shadow-sm border border-gray-200 dark:border-gray-700">
+                        <span id="theme-icon-dark" class="hidden text-yellow-400 text-lg leading-none">🌙</span>
+                        <span id="theme-icon-light" class="text-orange-500 text-lg leading-none">☀️</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <aside id="sidebar" class="glass-panel fixed left-0 top-16 h-[calc(100vh-4rem)] w-64 shadow-2xl overflow-y-auto closed border-r border-gray-200/50 dark:border-gray-800/50">
+        <div class="p-4 flex flex-col space-y-1 mt-2 code-font">
+            <button onclick="showPage('home'); toggleSidebarMobile()" class="text-left hover:bg-green-500/10 dark:hover:bg-green-500/20 px-4 py-3 rounded-xl text-sm font-bold transition-all w-full flex items-center gap-3">
+                <span class="text-xl">🏠</span> Dashboard
+            </button>
+            <div class="h-px bg-gray-200 dark:bg-gray-700 my-4 mx-4"></div>
+            <button onclick="showPage('theme1'); toggleSidebarMobile()" class="text-left hover:bg-emerald-500/10 px-4 py-3 rounded-xl text-sm font-semibold transition-all flex items-center gap-3"><span class="text-emerald-500 text-lg">📦</span> 1. Переменные</button>
+            <button onclick="showPage('theme2'); toggleSidebarMobile()" class="text-left hover:bg-blue-500/10 px-4 py-3 rounded-xl text-sm font-semibold transition-all flex items-center gap-3"><span class="text-blue-500 text-lg">🔀</span> 2. Условия (If)</button>
+            <button onclick="showPage('theme3'); toggleSidebarMobile()" class="text-left hover:bg-purple-500/10 px-4 py-3 rounded-xl text-sm font-semibold transition-all flex items-center gap-3"><span class="text-purple-500 text-lg">🔄</span> 3. Циклы (For)</button>
+            <button onclick="showPage('theme4'); toggleSidebarMobile()" class="text-left hover:bg-yellow-500/10 px-4 py-3 rounded-xl text-sm font-semibold transition-all flex items-center gap-3"><span class="text-yellow-500 text-lg">⚙️</span> 4. Функции</button>
+            <button onclick="showPage('theme5'); toggleSidebarMobile()" class="text-left hover:bg-pink-500/10 px-4 py-3 rounded-xl text-sm font-semibold transition-all flex items-center gap-3"><span class="text-pink-500 text-lg">📚</span> 5. Массивы</button>
+            <button onclick="showPage('theme6'); toggleSidebarMobile()" class="text-left hover:bg-cyan-500/10 px-4 py-3 rounded-xl text-sm font-semibold transition-all flex items-center gap-3"><span class="text-cyan-500 text-lg">🤖</span> 6. Классы (ООП)</button>
+            <button onclick="showPage('theme7'); toggleSidebarMobile()" class="text-left hover:bg-red-500/10 px-4 py-3 rounded-xl text-sm font-semibold transition-all flex items-center gap-3"><span class="text-red-500 text-lg">🐛</span> 7. Дебаггинг</button>
+        </div>
+    </aside>
+
+    <div id="sidebar-overlay" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-30 hidden transition-opacity" onclick="toggleSidebar()"></div>
+
+    <main id="main-content" class="pt-24 pb-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto transition-all duration-500 relative z-10">
+        
+        <div id="page-home" class="active-content">
+            <div class="glass-panel p-8 md:p-12 rounded-3xl text-center mb-8 border border-white/50 dark:border-gray-700/50 relative overflow-hidden">
+                <div class="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-emerald-400 to-blue-500"></div>
+                <h1 class="text-5xl md:text-6xl font-black mb-4 tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-green-500 to-blue-500 code-font">
+                    <span class="opacity-50">&lt;</span>Hello World<span class="opacity-50">/&gt;</span>
+                </h1>
+                <p class="text-lg mb-8 opacity-80 font-medium max-w-2xl mx-auto">
+                    Добро пожаловать в песочницу кода. Здесь нет скучных лекций — только интерактивные визуализации, которые помогут понять, как мыслит компьютер.
+                </p>
+                
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-left code-font">
+                    <div onclick="showPage('theme2')" class="bg-white/50 dark:bg-slate-800/50 p-6 rounded-2xl cursor-pointer hover:scale-105 transition border border-gray-200 dark:border-gray-700 shadow-sm border-l-4 border-l-blue-500">
+                        <div class="text-2xl mb-2 text-blue-500">if (logic)</div>
+                        <p class="text-sm opacity-70 font-sans">Пойми, как программы принимают решения.</p>
+                    </div>
+                    <div onclick="showPage('theme5')" class="bg-white/50 dark:bg-slate-800/50 p-6 rounded-2xl cursor-pointer hover:scale-105 transition border border-gray-200 dark:border-gray-700 shadow-sm border-l-4 border-l-pink-500">
+                        <div class="text-2xl mb-2 text-pink-500">[a, b, c]</div>
+                        <p class="text-sm opacity-70 font-sans">Научись хранить списки данных.</p>
+                    </div>
+                    <div onclick="showPage('theme7')" class="bg-white/50 dark:bg-slate-800/50 p-6 rounded-2xl cursor-pointer hover:scale-105 transition border border-gray-200 dark:border-gray-700 shadow-sm border-l-4 border-l-red-500">
+                        <div class="text-2xl mb-2 text-red-500">Debug()</div>
+                        <p class="text-sm opacity-70 font-sans">Раздави баги и исправь ошибки.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="glass-panel p-8 rounded-3xl grid md:grid-cols-2 gap-8 items-center">
+                <div>
+                    <h2 class="text-2xl font-bold mb-4 code-font">День программиста</h2>
+                    <p class="opacity-80 text-sm mb-4">Начинающие думают, что программисты 100% времени печатают код со скоростью света. Реальность иная: большая часть времени уходит на чтение документации, поиск чужих ошибок (дебаг) и размышления над архитектурой.</p>
+                    <button onclick="toggleSidebar()" class="px-6 py-3 bg-green-500 hover:bg-green-600 text-white rounded-xl font-bold shadow-lg shadow-green-500/30 transition code-font">Start_Coding()</button>
+                </div>
+                <div class="h-64 relative flex justify-center">
+                    <canvas id="homeChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <div id="page-theme1" class="hidden-content">
+            <div class="glass-panel p-6 md:p-10 rounded-3xl mb-8">
+                <h2 class="text-3xl font-black mb-6 text-emerald-500 flex items-center gap-3 code-font">1. Переменные (Variables)</h2>
+                
+                <div class="grid md:grid-cols-2 gap-8 mb-8">
+                    <div class="space-y-4 text-sm font-medium">
+                        <div class="bg-emerald-50 dark:bg-emerald-900/20 p-5 rounded-2xl border border-emerald-200 dark:border-emerald-800/50">
+                            <p class="opacity-90 leading-relaxed">В программировании данные не висят в воздухе. Представь себе склад, где каждая единица информации хранится в своей отдельной картонной коробке. На этой коробке маркером написано уникальное имя (идентификатор), чтобы мы могли найти её позже.</p>
+                            <p class="mt-3 opacity-90 leading-relaxed">Самое интересное — это тип содержимого. Компьютер строго разделяет виды информации. Если в коробке лежит числовой номинал, с ним можно проводить вычисления. Но если туда положили текстовый фрагмент (заключенный в кавычки), то компьютер воспринимает его просто как набор букв. Попытка прибавить число к такому тексту приведет лишь к склеиванию символов.</p>
+                        </div>
+                    </div>
+
+                    <!-- ИНТЕРАКТИВ 1: Коробка -->
+                    <div class="code-window flex flex-col h-full">
+                        <div class="code-header">
+                            <div class="dot red"></div><div class="dot yellow"></div><div class="dot green"></div>
+                            <span class="text-xs text-gray-400 ml-2 font-mono">memory_allocator.js</span>
+                        </div>
+                        <div class="p-6 bg-slate-900 flex-1 flex flex-col items-center justify-center text-center relative overflow-hidden">
+                            <!-- Memory Box -->
+                            <div class="w-32 h-32 border-4 border-dashed border-slate-500 rounded-xl flex items-center justify-center text-4xl mb-4 bg-slate-800 relative shadow-inner" id="var-box">
+                                ❓
+                                <div class="absolute -bottom-4 bg-emerald-500 text-white text-xs font-bold px-2 py-1 rounded code-font">let data</div>
+                            </div>
+                            
+                            <div class="code-font text-emerald-400 mt-2 mb-6 h-6" id="var-type">typeof data === 'undefined'</div>
+                            
+                            <div class="flex gap-2 w-full justify-center code-font text-sm">
+                                <button onclick="assignVar(42, 'number')" class="px-4 py-2 bg-blue-600/30 hover:bg-blue-600/50 text-blue-400 border border-blue-500/50 rounded transition">42</button>
+                                <button onclick="assignVar('Hello', 'string')" class="px-4 py-2 bg-orange-600/30 hover:bg-orange-600/50 text-orange-400 border border-orange-500/50 rounded transition">"Hello"</button>
+                                <button onclick="assignVar(true, 'boolean')" class="px-4 py-2 bg-purple-600/30 hover:bg-purple-600/50 text-purple-400 border border-purple-500/50 rounded transition">true</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="quiz-theme1"></div>
+                <button onclick="checkQuiz('theme1')" class="mt-4 w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-3 rounded-xl shadow-lg transition">Проверить код</button>
+                <div id="result-theme1" class="mt-4 text-center hidden p-3 rounded-xl font-bold"></div>
+            </div>
+        </div>
+
+        <div id="page-theme2" class="hidden-content">
+            <div class="glass-panel p-6 md:p-10 rounded-3xl mb-8">
+                <h2 class="text-3xl font-black mb-6 text-blue-500 flex items-center gap-3 code-font">2. Условия (If / Else)</h2>
+                
+                <div class="grid md:grid-cols-2 gap-8 mb-8 items-center">
+                    <!-- ИНТЕРАКТИВ 2: Термометр -->
+                    <div class="code-window">
+                        <div class="code-header">
+                            <div class="dot red"></div><div class="dot yellow"></div><div class="dot green"></div>
+                            <span class="text-xs text-gray-400 ml-2 font-mono">physics.py</span>
+                        </div>
+                        <div class="code-content text-lg">
+                            <div class="mb-4 flex items-center gap-4">
+                                <label class="text-slate-400 text-sm">temp = <span id="temp-val" class="text-white font-bold">25</span>°C</label>
+                                <input type="range" id="temp-slider" min="-20" max="120" value="25" class="w-full accent-blue-500">
+                            </div>
+                            
+                            <div id="cond-1" class="hl-inactive"><span class="text-pink-400">if</span> (temp &lt; <span class="text-orange-300">0</span>):
+    print(<span class="text-green-300">"🧊 Лёд"</span>)</div>
+                            <div id="cond-2" class="hl-active"><span class="text-pink-400">elif</span> (temp &lt; <span class="text-orange-300">100</span>):
+    print(<span class="text-green-300">"💧 Вода"</span>)</div>
+                            <div id="cond-3" class="hl-inactive"><span class="text-pink-400">else</span>:
+    print(<span class="text-green-300">"☁️ Пар"</span>)</div>
+                        </div>
+                    </div>
+
+                    <div class="space-y-4 text-sm font-medium">
+                        <p class="opacity-90 leading-relaxed">Линейный код скучен. Программам жизненно необходимо уметь адаптироваться к обстоятельствам, прямо как человеку на перекрестке. Если перед выполнением блока стоит логический барьер, компьютер сначала проверит его на истинность. Если требование удовлетворяется, программа пойдет по первому пути.</p>
+                        <p class="opacity-90 leading-relaxed">Но что, если первоначальный план провалился? На этот случай разработчики всегда предусматривают запасной маршрут, который активируется автоматически, если ни одна из предыдущих проверок не увенчалась успехом.</p>
+                    </div>
+                </div>
+
+                <div id="quiz-theme2"></div>
+                <button onclick="checkQuiz('theme2')" class="mt-4 w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 rounded-xl shadow-lg transition">Проверить код</button>
+                <div id="result-theme2" class="mt-4 text-center hidden p-3 rounded-xl font-bold"></div>
+            </div>
+        </div>
+
+        <div id="page-theme3" class="hidden-content">
+            <div class="glass-panel p-6 md:p-10 rounded-3xl mb-8">
+                <h2 class="text-3xl font-black mb-6 text-purple-500 flex items-center gap-3 code-font">3. Циклы (Loops)</h2>
+                
+                <div class="grid md:grid-cols-2 gap-8 mb-8 items-center">
+                    <div class="space-y-4 text-sm font-medium">
+                        <p class="opacity-90 leading-relaxed">Один из главных принципов программиста — избегать монотонной работы. Вместо того чтобы сто раз вручную писать команду вывода строки, мы поручаем эту задачу автоматической карусели. Эти конструкции созданы для многократного повторения одних и тех же инструкций.</p>
+                        <p class="opacity-90 leading-relaxed">У такой карусели всегда есть встроенный счетчик. Он начинает работу с определенной точки отсчета, на каждом круге увеличивается и постоянно проверяет, не достиг ли он финального лимита. Как только лимит исчерпан, карусель останавливается.</p>
+                    </div>
+
+                    <!-- ИНТЕРАКТИВ 3: Цикл -->
+                    <div class="code-window">
+                        <div class="code-header flex justify-between">
+                            <div class="flex gap-1"><div class="dot red"></div><div class="dot yellow"></div><div class="dot green"></div></div>
+                            <button onclick="runLoop()" class="bg-purple-600 hover:bg-purple-500 text-white text-xs px-3 py-1 rounded code-font font-bold">Run ➔</button>
+                        </div>
+                        <div class="code-content text-sm relative">
+                            <div class="mb-2">
+                                <span class="text-pink-400">for</span> (<span class="text-blue-400">let</span> i = <span class="text-orange-300">0</span>; i &lt; <input type="number" id="loop-count" value="5" min="1" max="12" class="bg-slate-800 text-white w-12 text-center rounded border border-slate-600 inline-block focus:outline-none">; i++) {
+                            </div>
+                            <div class="ml-4">
+                                spawnBox(<span class="text-orange-300">i</span>);
+                            </div>
+                            <div>}</div>
+                            
+                            <div class="mt-4 p-3 bg-black/40 rounded min-h-[80px] flex flex-wrap gap-2 items-center" id="loop-output">
+                                <span class="text-gray-500 italic">Нажмите Run...</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="quiz-theme3"></div>
+                <button onclick="checkQuiz('theme3')" class="mt-4 w-full bg-purple-500 hover:bg-purple-600 text-white font-bold py-3 rounded-xl shadow-lg transition">Проверить код</button>
+                <div id="result-theme3" class="mt-4 text-center hidden p-3 rounded-xl font-bold"></div>
+            </div>
+        </div>
+
+        <div id="page-theme4" class="hidden-content">
+            <div class="glass-panel p-6 md:p-10 rounded-3xl mb-8">
+                <h2 class="text-3xl font-black mb-6 text-yellow-500 flex items-center gap-3 code-font">4. Функции (Functions)</h2>
+                
+                <div class="grid md:grid-cols-2 gap-8 mb-8 items-center">
+                    <!-- ИНТЕРАКТИВ 4: Фабрика -->
+                    <div class="code-window">
+                        <div class="code-header"><div class="dot red"></div><div class="dot yellow"></div><div class="dot green"></div><span class="text-xs text-gray-400 ml-2 font-mono">factory.js</span></div>
+                        <div class="bg-slate-900 p-6 flex flex-col items-center">
+                            
+                            <div class="code-font text-pink-400 text-sm mb-4 w-full">
+                                function <span class="text-blue-300">mix</span>(c1, c2) {<br>
+                                &nbsp;&nbsp;<span class="text-pink-400">return</span> c1 + c2;<br>
+                                }
+                            </div>
+
+                            <div class="flex items-center gap-2 mb-6">
+                                <input type="color" id="func-c1" value="#ff0000" class="w-10 h-10 rounded cursor-pointer bg-transparent border-0">
+                                <span class="text-white code-font font-bold">+</span>
+                                <input type="color" id="func-c2" value="#0000ff" class="w-10 h-10 rounded cursor-pointer bg-transparent border-0">
+                                <button onclick="runFunction()" class="px-3 py-1 bg-yellow-500 hover:bg-yellow-400 text-slate-900 font-bold rounded code-font ml-2">=</button>
+                            </div>
+
+                            <div class="code-font text-sm text-slate-300 w-full mb-2">Result:</div>
+                            <div id="func-result" class="w-full h-16 rounded shadow-inner flex items-center justify-center font-bold text-white uppercase text-shadow" style="background-color: #333;">?</div>
+                        </div>
+                    </div>
+
+                    <div class="space-y-4 text-sm font-medium">
+                        <p class="opacity-90 leading-relaxed">Чтобы код не превращался в гигантскую спагетти-кашу, программисты упаковывают логические блоки в независимые фабрики. Вы пишете рецепт один раз, даете ему имя, и затем можете вызывать эту инструкцию из любого места программы неограниченное число раз.</p>
+                        <p class="opacity-90 leading-relaxed">Такая фабрика редко работает впустую. Обычно мы закидываем в неё сырье (входные параметры), она переваривает их внутри себя, и, как правило, выдает наружу готовый финальный продукт, который можно использовать дальше.</p>
+                    </div>
+                </div>
+
+                <div id="quiz-theme4"></div>
+                <button onclick="checkQuiz('theme4')" class="mt-4 w-full bg-yellow-500 hover:bg-yellow-600 text-white font-bold py-3 rounded-xl shadow-lg transition">Проверить код</button>
+                <div id="result-theme4" class="mt-4 text-center hidden p-3 rounded-xl font-bold"></div>
+            </div>
+        </div>
+
+        <div id="page-theme5" class="hidden-content">
+            <div class="glass-panel p-6 md:p-10 rounded-3xl mb-8">
+                <h2 class="text-3xl font-black mb-6 text-pink-500 flex items-center gap-3 code-font">5. Массивы (Arrays)</h2>
+                
+                <div class="grid md:grid-cols-2 gap-8 mb-8 items-center">
+                    <div class="space-y-4 text-sm font-medium">
+                        <div class="bg-pink-50 dark:bg-pink-900/20 p-5 rounded-2xl border border-pink-200 dark:border-pink-800/50">
+                            <p class="opacity-90 leading-relaxed">Обычные переменные хороши для одиночных данных, но что, если нужно сохранить каталог товаров? На помощь приходит структура, напоминающая длинную полку с пронумерованными ячейками. В ней можно хранить целую вереницу элементов под одним общим именем.</p>
+                            <p class="mt-3 opacity-90 leading-relaxed">Самое важное правило этой полки, которое часто путает новичков: нумерация ячеек всегда стартует не с привычной единицы, а с абсолютного нуля. А чтобы добавить новый элемент в самый конец этой полки, используется встроенный механизм "заталкивания" (push).</p>
+                        </div>
+                    </div>
+
+                    <!-- ИНТЕРАКТИВ 5: Массив -->
+                    <div class="code-window">
+                        <div class="code-header"><div class="dot red"></div><div class="dot yellow"></div><div class="dot green"></div><span class="text-xs text-gray-400 ml-2 font-mono">data_struct.js</span></div>
+                        <div class="bg-slate-900 p-6">
+                            
+                            <div class="code-font text-sm text-slate-300 mb-2">let arr = [<span id="arr-code-display" class="text-orange-300"></span>];</div>
+                            
+                            <div class="min-h-[4rem] bg-black/50 rounded p-2 mb-4 whitespace-nowrap overflow-x-auto flex items-center" id="array-visual">
+                                <!-- Array items go here -->
+                            </div>
+                            
+                            <div class="flex gap-2 code-font text-sm">
+                                <button onclick="arrayPush()" class="flex-1 py-2 bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-400 border border-emerald-500/50 rounded transition">.push('📦')</button>
+                                <button onclick="arrayPop()" class="flex-1 py-2 bg-red-600/30 hover:bg-red-600/50 text-red-400 border border-red-500/50 rounded transition">.pop()</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="quiz-theme5"></div>
+                <button onclick="checkQuiz('theme5')" class="mt-4 w-full bg-pink-500 hover:bg-pink-600 text-white font-bold py-3 rounded-xl shadow-lg transition">Проверить код</button>
+                <div id="result-theme5" class="mt-4 text-center hidden p-3 rounded-xl font-bold"></div>
+            </div>
+        </div>
+
+        <div id="page-theme6" class="hidden-content">
+            <div class="glass-panel p-6 md:p-10 rounded-3xl mb-8">
+                <h2 class="text-3xl font-black mb-6 text-cyan-500 flex items-center gap-3 code-font">6. Объекты и Классы (ООП)</h2>
+                
+                <div class="grid md:grid-cols-2 gap-8 mb-8 items-center">
+                    <!-- ИНТЕРАКТИВ 6: ООП Фабрика -->
+                    <div class="code-window relative">
+                        <div class="code-header"><div class="dot red"></div><div class="dot yellow"></div><div class="dot green"></div></div>
+                        <div class="bg-slate-900 p-5">
+                            <div class="code-font text-xs text-slate-400 mb-4">
+                                <span class="text-pink-400">class</span> <span class="text-yellow-300">Robot</span> {<br>
+                                &nbsp;&nbsp;<span class="text-blue-300">constructor</span>(color) {<br>
+                                &nbsp;&nbsp;&nbsp;&nbsp;<span class="text-pink-400">this</span>.color = color;<br>
+                                &nbsp;&nbsp;}<br>
+                                }
+                            </div>
+                            
+                            <div class="flex gap-2 mb-4 code-font text-sm">
+                                <button onclick="createObject('cyan')" class="px-3 py-1 bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-400 border border-cyan-500 rounded">new Robot('cyan')</button>
+                                <button onclick="createObject('rose')" class="px-3 py-1 bg-rose-600/30 hover:bg-rose-600/50 text-rose-400 border border-rose-500 rounded">new Robot('rose')</button>
+                            </div>
+
+                            <div class="h-24 bg-black/40 rounded p-2 flex gap-2 flex-wrap overflow-y-auto" id="oop-canvas">
+                                <!-- Spawns objects here -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="space-y-4 text-sm font-medium">
+                        <p class="opacity-90 leading-relaxed">Вместо того, чтобы писать разрозненные строки, программисты решили моделировать реальный мир. Они придумали концепцию глобального чертежа, который описывает, какими свойствами и умениями должен обладать предмет.</p>
+                        <p class="opacity-90 leading-relaxed">Имея на руках один такой чертеж, программа может "наштамповать" в оперативной памяти сотни реальных сущностей. Каждая такая сущность будет самостоятельной и уникальной, но при этом будет строго следовать правилам, заложенным в оригинальном чертеже.</p>
+                    </div>
+                </div>
+
+                <div id="quiz-theme6"></div>
+                <button onclick="checkQuiz('theme6')" class="mt-4 w-full bg-cyan-500 hover:bg-cyan-600 text-white font-bold py-3 rounded-xl shadow-lg transition">Проверить код</button>
+                <div id="result-theme6" class="mt-4 text-center hidden p-3 rounded-xl font-bold"></div>
+            </div>
+        </div>
+
+        <div id="page-theme7" class="hidden-content">
+            <div class="glass-panel p-6 md:p-10 rounded-3xl mb-8">
+                <h2 class="text-3xl font-black mb-6 text-red-500 flex items-center gap-3 code-font">7. Дебаггинг (Debugging)</h2>
+                
+                <div class="grid md:grid-cols-2 gap-8 mb-8 items-center">
+                    <div class="space-y-4 text-sm font-medium">
+                        <p class="opacity-90 leading-relaxed">Идеального кода не существует с первой попытки. Чаще всего программы отказываются работать из-за крошечных опечаток — забытой скобки, лишней запятой или опечатки в названии. Процесс поиска и устранения таких "паразитов" занимает львиную долю времени.</p>
+                        <p class="opacity-90 leading-relaxed">К счастью, компьютер не молчит, когда натыкается на проблему. Он выбрасывает красное сообщение в специальное окно (консоль), где обычно указана примерная строка и тип поломки. Разработчику остается включить режим детектива и выловить паразита.</p>
+                    </div>
+
+                    <!-- ИНТЕРАКТИВ 7: Bug Smasher -->
+                    <div class="code-window relative overflow-hidden" id="bug-container">
+                        <div class="code-header"><div class="dot red"></div><div class="dot yellow"></div><div class="dot green"></div><span class="text-xs text-red-400 font-bold ml-2">Error: SyntaxError in line 3</span></div>
+                        <div class="bg-slate-900 p-6 code-font text-sm text-slate-300 relative h-48">
+                            <div><span class="text-pink-400">function</span> <span class="text-blue-300">initApp</span>() {</div>
+                            <div class="ml-4"><span class="text-pink-400">let</span> status = <span class="text-green-300">"Online"</span>;</div>
+                            <div class="ml-4 text-slate-500 line-through">console.log(status<span class="text-red-500 text-lg font-black" id="bug-syntax">;</span></div>
+                            <div>}</div>
+                            
+                            <!-- THE BUG -->
+                            <div id="bug" onclick="squashBug()">🐛</div>
+                            
+                            <div id="bug-fixed-msg" class="absolute inset-0 bg-green-500/90 flex flex-col items-center justify-center text-white hidden">
+                                <div class="text-4xl mb-2">✅</div>
+                                <div class="font-black text-xl code-font">Compiled Successfully!</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="quiz-theme7"></div>
+                <button onclick="checkQuiz('theme7')" class="mt-4 w-full bg-red-500 hover:bg-red-600 text-white font-bold py-3 rounded-xl shadow-lg transition">Проверить код</button>
+                <div id="result-theme7" class="mt-4 text-center hidden p-3 rounded-xl font-bold"></div>
+            </div>
+        </div>
+
+    </main>
+
+    <script>
+        // --- 1. АНИМИРОВАННЫЙ ФОН (КОДОВЫЙ) ---
+        const bgCanvas = document.getElementById('bg-canvas');
+        const bgCtx = bgCanvas.getContext('2d');
+        let particles = [];
+        const symbols = ["{ }", "< >", "( )", ";", "=>", "[]", "//"];
+        
+        function resizeBg() {
+            bgCanvas.width = window.innerWidth;
+            bgCanvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeBg);
+        resizeBg();
+
+        class Particle {
+            constructor() {
+                this.x = Math.random() * bgCanvas.width;
+                this.y = Math.random() * bgCanvas.height;
+                this.vx = (Math.random() - 0.5) * 0.5;
+                this.vy = (Math.random() - 0.5) * 0.5;
+                this.symbol = symbols[Math.floor(Math.random() * symbols.length)];
+                this.size = Math.random() * 15 + 10;
+            }
+            update() {
+                this.x += this.vx; this.y += this.vy;
+                if(this.x < 0 || this.x > bgCanvas.width) this.vx *= -1;
+                if(this.y < 0 || this.y > bgCanvas.height) this.vy *= -1;
+            }
+            draw() {
+                const isDark = document.documentElement.classList.contains('dark');
+                bgCtx.fillStyle = isDark ? 'rgba(16, 185, 129, 0.1)' : 'rgba(16, 185, 129, 0.2)';
+                bgCtx.font = `bold ${this.size}px 'Fira Code'`;
+                bgCtx.fillText(this.symbol, this.x, this.y);
+            }
+        }
+
+        for(let i=0; i<40; i++) particles.push(new Particle());
+
+        function animateBg() {
+            bgCtx.clearRect(0, 0, bgCanvas.width, bgCanvas.height);
+            particles.forEach(p => { p.update(); p.draw(); });
+            requestAnimationFrame(animateBg);
+        }
+        animateBg();
+
+        // --- 2. НАВИГАЦИЯ И ТЕМЫ ---
+        const html = document.documentElement;
+        document.getElementById('theme-toggle').addEventListener('click', () => {
+            html.classList.toggle('dark');
+            document.getElementById('theme-icon-dark').classList.toggle('hidden');
+            document.getElementById('theme-icon-light').classList.toggle('hidden');
+            updateChartTheme();
+        });
+
+        const sidebar = document.getElementById('sidebar');
+        const overlay = document.getElementById('sidebar-overlay');
+        let sidebarOpen = false;
+
+        function toggleSidebar() {
+            sidebarOpen = !sidebarOpen;
+            if (sidebarOpen) {
+                sidebar.classList.remove('closed');
+                overlay.classList.remove('hidden');
+                setTimeout(() => overlay.style.opacity = '1', 10);
+            } else {
+                sidebar.classList.add('closed');
+                overlay.style.opacity = '0';
+                setTimeout(() => overlay.classList.add('hidden'), 300);
+            }
+        }
+        function toggleSidebarMobile() { if(window.innerWidth < 1024 && sidebarOpen) toggleSidebar(); }
+        document.getElementById('sidebar-toggle').addEventListener('click', toggleSidebar);
+
+        function showPage(pageId) {
+            document.querySelectorAll('main > div').forEach(div => {
+                div.classList.remove('active-content');
+                div.classList.add('hidden-content');
+            });
+            const selected = document.getElementById('page-' + pageId);
+            if(selected) {
+                selected.classList.remove('hidden-content');
+                selected.classList.add('active-content');
+            }
+            window.scrollTo({top: 0, behavior: 'smooth'});
+        }
+
+        // --- 3. ГРАФИК (Chart.js) ---
+        let homeChartInstance;
+        function getChartColors() {
+            const isDark = html.classList.contains('dark');
+            return { text: isDark ? '#cbd5e1' : '#475569' };
+        }
+
+        function initChart() {
+            const colors = getChartColors();
+            Chart.defaults.color = colors.text; 
+            Chart.defaults.font.family = "'Fira Code', monospace";
+
+            const ctx = document.getElementById('homeChart').getContext('2d');
+            homeChartInstance = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Дебаггинг (40%)', 'Чтение Доков (30%)', 'Кодинг (20%)', 'Кофе (10%)'],
+                    datasets: [{
+                        data: [40, 30, 20, 10],
+                        backgroundColor: ['#ef4444', '#3b82f6', '#10b981', '#f59e0b'],
+                        borderWidth: 0,
+                        hoverOffset: 10
+                    }]
+                },
+                options: { 
+                    responsive: true, maintainAspectRatio: false, 
+                    plugins: { legend: { position: 'right' } } 
+                }
+            });
+        }
+
+        function updateChartTheme() {
+            if(homeChartInstance) {
+                homeChartInstance.options.plugins.legend.labels.color = getChartColors().text;
+                homeChartInstance.update();
+            }
+        }
+
+        // --- 4. ИНТЕРАКТИВЫ ТЕМ ---
+
+        // Theme 1: Variables
+        function assignVar(val, type) {
+            const box = document.getElementById('var-box');
+            const typeLabel = document.getElementById('var-type');
+            
+            box.innerHTML = type === 'string' ? `"${val}"` : val;
+            box.innerHTML += `<div class="absolute -bottom-4 bg-emerald-500 text-white text-xs font-bold px-2 py-1 rounded code-font">let data</div>`;
+            
+            // Animation bump
+            box.style.transform = 'scale(1.1)';
+            setTimeout(() => box.style.transform = 'scale(1)', 150);
+            
+            typeLabel.textContent = `typeof data === '${type}'`;
+        }
+
+        // Theme 2: Conditions (Thermometer)
+        const tempSlider = document.getElementById('temp-slider');
+        if(tempSlider) {
+            tempSlider.addEventListener('input', (e) => {
+                const temp = parseInt(e.target.value);
+                document.getElementById('temp-val').textContent = temp;
+                
+                document.getElementById('cond-1').className = 'hl-inactive';
+                document.getElementById('cond-2').className = 'hl-inactive';
+                document.getElementById('cond-3').className = 'hl-inactive';
+                
+                if (temp < 0) { document.getElementById('cond-1').className = 'hl-active'; }
+                else if (temp < 100) { document.getElementById('cond-2').className = 'hl-active'; }
+                else { document.getElementById('cond-3').className = 'hl-active'; }
+            });
+        }
+
+        // Theme 3: Loops
+        let loopIsRunning = false;
+        function runLoop() {
+            if(loopIsRunning) return;
+            const output = document.getElementById('loop-output');
+            const count = parseInt(document.getElementById('loop-count').value) || 0;
+            output.innerHTML = '';
+            if(count > 12) { output.innerHTML = '<span class="text-red-500">Error: Max 12 blocks!</span>'; return; }
+            
+            loopIsRunning = true;
+            let i = 0;
+            const interval = setInterval(() => {
+                if(i < count) {
+                    const box = document.createElement('div');
+                    box.className = 'w-8 h-8 bg-purple-500 flex items-center justify-center rounded text-white shadow-lg animate-fade-in';
+                    box.textContent = i;
+                    output.appendChild(box);
+                    i++;
+                } else {
+                    clearInterval(interval);
+                    loopIsRunning = false;
+                }
+            }, 300);
+        }
+
+        // Theme 4: Functions
+        function hexToRgb(hex) {
+            var result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+            return result ? { r: parseInt(result[1], 16), g: parseInt(result[2], 16), b: parseInt(result[3], 16) } : null;
+        }
+        function runFunction() {
+            const c1 = hexToRgb(document.getElementById('func-c1').value);
+            const c2 = hexToRgb(document.getElementById('func-c2').value);
+            const res = document.getElementById('func-result');
+            
+            // Mixing logic (average)
+            const r = Math.floor((c1.r + c2.r) / 2);
+            const g = Math.floor((c1.g + c2.g) / 2);
+            const b = Math.floor((c1.b + c2.b) / 2);
+            const mixHex = "#" + (1 << 24 | r << 16 | g << 8 | b).toString(16).slice(1);
+            
+            res.style.backgroundColor = mixHex;
+            res.textContent = mixHex;
+        }
+
+        // Theme 5: Arrays
+        let visualArray = ["📦", "📦"];
+        function renderArray() {
+            const disp = document.getElementById('arr-code-display');
+            const vis = document.getElementById('array-visual');
+            
+            disp.textContent = visualArray.map(i => `'${i}'`).join(", ");
+            vis.innerHTML = '';
+            visualArray.forEach(item => {
+                const el = document.createElement('div');
+                el.className = 'array-item array-item-enter';
+                el.textContent = item;
+                vis.appendChild(el);
+            });
+            if(visualArray.length === 0) vis.innerHTML = '<span class="text-gray-500 italic">Empty array...</span>';
+        }
+        function arrayPush() {
+            if(visualArray.length > 7) return; // limit
+            visualArray.push('📦');
+            renderArray();
+        }
+        function arrayPop() {
+            visualArray.pop();
+            renderArray();
+        }
+
+        // Theme 6: OOP
+        function createObject(color) {
+            const canvas = document.getElementById('oop-canvas');
+            if(canvas.children.length > 15) { canvas.innerHTML = ''; }
+            const obj = document.createElement('div');
+            const bgClass = color === 'cyan' ? 'bg-cyan-500' : 'bg-rose-500';
+            obj.className = `w-10 h-10 ${bgClass} rounded-full flex items-center justify-center text-xl shadow-lg animate-fade-in`;
+            obj.textContent = "🤖";
+            canvas.appendChild(obj);
+        }
+
+        // Theme 7: Debugging (Bug movement)
+        const bug = document.getElementById('bug');
+        const bugContainer = document.getElementById('bug-container');
+        let bugInterval;
+        
+        function moveBug() {
+            if(!bug || !bugContainer) return;
+            const maxX = bugContainer.clientWidth - 40;
+            const maxY = 150; // hardcoded height area
+            bug.style.left = Math.random() * maxX + 'px';
+            bug.style.top = Math.random() * maxY + 40 + 'px'; // +40 for header
+        }
+        function startBugGame() {
+            bugInterval = setInterval(moveBug, 1000);
+            moveBug();
+        }
+        function squashBug() {
+            clearInterval(bugInterval);
+            bug.style.display = 'none';
+            document.getElementById('bug-fixed-msg').classList.remove('hidden');
+            setTimeout(() => { triggerConfetti(); }, 500);
+        }
+
+        // --- 5. ТЕСТЫ С ЗАШИФРОВАННЫМИ ОТВЕТАМИ ---
+        const quizzesData = {
+            theme1: [
+                { q: "С чем можно сравнить переменную в памяти компьютера?", options: ["С облаком", "С картонной коробкой на складе", "С проводом", "С розеткой"], a: 1 },
+                { q: "Зачем переменной нужно уникальное имя (идентификатор)?", options: ["Чтобы она красиво выглядела", "Для сортировки по алфавиту", "Чтобы найти эту коробку позже", "Чтобы её удалить"], a: 2 },
+                { q: "Что определяет то, какие операции можно выполнять с данными?", options: ["Размер жесткого диска", "Тип содержимого", "Время создания", "Цвет коробки"], a: 1 },
+                { q: "Чем является текст для компьютера, если он заключен в кавычки?", options: ["Командой", "Набором букв (символов)", "Числом", "Ошибкой"], a: 1 },
+                { q: "Что произойдет, если попытаться сложить число с текстом?", options: ["Склеивание символов", "Взрыв процессора", "Умножение", "Удаление текста"], a: 0 }
+            ],
+            theme2: [
+                { q: "Для чего программам нужны блоки условий (If)?", options: ["Чтобы замедлить работу", "Чтобы адаптироваться к обстоятельствам", "Чтобы код был длиннее", "Для красоты"], a: 1 },
+                { q: "С чем ассоциируется логический блок выбора в тексте?", options: ["С самолетом", "С перекрестком", "С циклом", "С термометром"], a: 1 },
+                { q: "Какое условие должно быть выполнено, чтобы программа пошла по первому пути?", options: ["Проверка на истинность", "Отсутствие ошибок", "Наличие интернета", "Подтверждение пароля"], a: 0 },
+                { q: "Что происходит, если первоначальный план (первое условие) провалился?", options: ["Код стирается", "Программа зависает", "Активируется запасной маршрут", "Отключается монитор"], a: 2 },
+                { q: "Какой оператор используется для 'запасного маршрута'?", options: ["IF", "WHILE", "ELSE", "FOR"], a: 2 }
+            ],
+            theme3: [
+                { q: "Какой главный принцип программиста упоминается в тексте?", options: ["Писать быстро", "Избегать монотонной работы", "Пить кофе", "Использовать мышку"], a: 1 },
+                { q: "С чем сравнивается механизм многократного повторения кода?", options: ["С лифтом", "С принтером", "С автоматической каруселью", "С роботом"], a: 2 },
+                { q: "Что встроено в каждую такую 'карусель' для контроля?", options: ["Счетчик", "Часы", "Аккумулятор", "Термометр"], a: 0 },
+                { q: "Что постоянно проверяет цикл на каждом круге?", options: ["Количество памяти", "Не достиг ли он финального лимита", "Температуру процессора", "Наличие мыши"], a: 1 },
+                { q: "Когда происходит остановка 'карусели'?", options: ["Когда устанет процессор", "Как только исчерпан лимит", "Через 10 секунд", "Когда нажмут Esc"], a: 1 }
+            ],
+            theme4: [
+                { q: "Во что программисты упаковывают логические блоки?", options: ["В коробки", "В независимые фабрики", "В архивы", "В массивы"], a: 1 },
+                { q: "Что позволяет сделать упаковка кода в функции?", options: ["Скрыть его от хакеров", "Вызывать инструкцию неограниченное число раз", "Сделать его цветным", "Замедлить его"], a: 1 },
+                { q: "Как называются данные, которые мы 'закидываем в фабрику' (сырье)?", options: ["Выходные значения", "Входные параметры (аргументы)", "Циклы", "Ошибки"], a: 1 },
+                { q: "Что делает функция с полученными данными?", options: ["Переваривает их внутри себя", "Удаляет навсегда", "Отправляет на принтер", "Игнорирует"], a: 0 },
+                { q: "Что функция обычно выдает наружу?", options: ["Ошибку", "Готовый финальный продукт (return)", "Новую функцию", "Пустой экран"], a: 1 }
+            ],
+            theme5: [
+                { q: "С чем ассоциируется массив в описании темы?", options: ["С коробкой", "С длинной полкой с пронумерованными ячейками", "С фабрикой", "С перекрестком"], a: 1 },
+                { q: "Для чего лучше всего подходят массивы?", options: ["Для одиночных чисел", "Для хранения целой вереницы элементов", "Для создания объектов", "Для логических проверок"], a: 1 },
+                { q: "С какого числа стартует нумерация ячеек на 'полке'?", options: ["С 1", "С 10", "С абсолютного нуля", "С конца"], a: 2 },
+                { q: "Где применяется это 'важное правило' нумерации?", options: ["В файлах", "В индексации массивов", "В паролях", "В калькуляторе"], a: 1 },
+                { q: "Как называется механизм 'заталкивания' элемента в конец массива?", options: ["Pull", "Push", "Pop", "Drop"], a: 1 }
+            ],
+            theme6: [
+                { q: "Какую концепцию придумали программисты вместо разрозненных строк?", options: ["Глобальный чертеж (Класс)", "Длинную полку", "Коробки памяти", "Автоматические карусели"], a: 0 },
+                { q: "Что описывает этот 'чертеж'?", options: ["Только цвет", "Свойства и умения предмета", "Ошибки кода", "Скорость интернета"], a: 1 },
+                { q: "Что программа может 'наштамповать' имея чертеж?", options: ["Сотни реальных сущностей (объектов)", "Новые языки программирования", "Вирусы", "Картинки"], a: 0 },
+                { q: "Какой является каждая созданная по чертежу сущность?", options: ["Точной копией без отличий", "Самостоятельной и уникальной", "Ошибочной", "Невидимой"], a: 1 },
+                { q: "Чему строго следуют все созданные объекты?", options: ["Случайным числам", "Правилам, заложенным в оригинальном чертеже", "Времени суток", "Размеру монитора"], a: 1 }
+            ],
+            theme7: [
+                { q: "Почему программы чаще всего отказываются работать?", options: ["Компьютер сломался", "Из-за крошечных опечаток", "Кончился интернет", "Код идеален"], a: 1 },
+                { q: "Какая часть работы занимает 'львиную долю времени'?", options: ["Поиск и устранение паразитов (багов)", "Установка программ", "Нажатие пробела", "Покупка клавиатуры"], a: 0 },
+                { q: "Куда компьютер выбрасывает сообщение об ошибке?", options: ["На рабочий стол", "В специальное окно (консоль)", "В мессенджер", "На принтер"], a: 1 },
+                { q: "Что обычно указывается в красном сообщении об ошибке?", options: ["Погода", "Примерная строка и тип поломки", "Имя программиста", "Дата создания файла"], a: 1 },
+                { q: "В какой режим должен переключиться разработчик для починки кода?", options: ["В спящий режим", "В режим детектива", "В турбо-режим", "В графический режим"], a: 1 }
+            ]
+        };
+
+        const userAnswers = {};
+
+        function renderQuizzes() {
+            Object.keys(quizzesData).forEach(theme => {
+                const container = document.getElementById(`quiz-${theme}`);
+                if(!container) return;
+                userAnswers[theme] = new Array(5).fill(null);
+                let html = '';
+                quizzesData[theme].forEach((q, qIndex) => {
+                    html += `<div class="mb-4"><p class="font-bold mb-2 text-sm">${qIndex + 1}. ${q.q}</p><div class="grid sm:grid-cols-2 gap-2">`;
+                    q.options.forEach((opt, oIndex) => {
+                        html += `<div onclick="selectOption('${theme}', ${qIndex}, ${oIndex})" id="opt-${theme}-${qIndex}-${oIndex}" class="quiz-option p-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-white/50 dark:bg-slate-800 text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-700">${opt}</div>`;
+                    });
+                    html += `</div></div>`;
+                });
+                container.innerHTML = html;
+            });
+        }
+
+        function selectOption(theme, qIndex, oIndex) {
+            userAnswers[theme][qIndex] = oIndex;
+            for(let i=0; i<4; i++) {
+                let el = document.getElementById(`opt-${theme}-${qIndex}-${i}`);
+                if(el) el.classList.remove('selected-option');
+            }
+            let sel = document.getElementById(`opt-${theme}-${qIndex}-${oIndex}`);
+            if(sel) sel.classList.add('selected-option');
+        }
+
+        function checkQuiz(theme) {
+            let score = 0; let answered = 0; const data = quizzesData[theme];
+            data.forEach((q, qIndex) => {
+                const uAns = userAnswers[theme][qIndex];
+                if (uAns !== null) {
+                    answered++;
+                    for(let i=0; i<4; i++) {
+                        let el = document.getElementById(`opt-${theme}-${qIndex}-${i}`);
+                        if(el) {
+                            el.classList.remove('correct-answer', 'wrong-answer');
+                            if (i === q.a) el.classList.add('correct-answer');
+                            else if (i === uAns) el.classList.add('wrong-answer');
+                        }
+                    }
+                    if (uAns === q.a) score++;
+                }
+            });
+
+            const resDiv = document.getElementById(`result-${theme}`);
+            resDiv.classList.remove('hidden', 'bg-emerald-100', 'text-emerald-700', 'bg-red-100', 'text-red-700', 'bg-yellow-100', 'text-yellow-700');
+            
+            if (answered < 5) {
+                resDiv.textContent = `Ответьте на все вопросы! (${answered}/5)`;
+                resDiv.classList.add('bg-yellow-100', 'text-yellow-700');
+            } else {
+                resDiv.textContent = `Результат: ${score} / 5. ${score === 5 ? 'Код скомпилирован успешно! 🎉' : ''}`;
+                if(score >= 4) {
+                    resDiv.classList.add('bg-emerald-100', 'text-emerald-700');
+                    if(score === 5) triggerConfetti();
+                } else resDiv.classList.add('bg-red-100', 'text-red-700');
+            }
+        }
+
+        // --- 6. КОНФЕТТИ ---
+        const confCanvas = document.getElementById('confetti-canvas');
+        const ctxConf = confCanvas.getContext('2d');
+        let confParticles = []; let confActive = false;
+        function resizeConfetti() { confCanvas.width = window.innerWidth; confCanvas.height = window.innerHeight; }
+        window.addEventListener('resize', resizeConfetti);
+        
+        function triggerConfetti() {
+            if(confActive) return;
+            resizeConfetti();
+            confParticles = [];
+            const colors = ['#10b981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6'];
+            for(let i=0; i<150; i++) {
+                confParticles.push({
+                    x: Math.random() * confCanvas.width, y: Math.random() * confCanvas.height - confCanvas.height,
+                    r: Math.random() * 6 + 4, dx: Math.random() * 4 - 2, dy: Math.random() * 5 + 3,
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    tilt: Math.floor(Math.random() * 10) - 10, tiltAngleInc: (Math.random() * 0.07) + 0.05, tiltAngle: 0
+                });
+            }
+            confActive = true; renderConfetti();
+            setTimeout(() => { confActive = false; ctxConf.clearRect(0,0,confCanvas.width,confCanvas.height); }, 5000);
+        }
+        function renderConfetti() {
+            if(!confActive) return;
+            requestAnimationFrame(renderConfetti);
+            ctxConf.clearRect(0, 0, confCanvas.width, confCanvas.height);
+            confParticles.forEach(p => {
+                p.tiltAngle += p.tiltAngleInc; p.y += p.dy; p.x += p.dx;
+                ctxConf.beginPath(); ctxConf.lineWidth = p.r; ctxConf.strokeStyle = p.color;
+                ctxConf.moveTo(p.x + p.tilt + p.r, p.y); ctxConf.lineTo(p.x + p.tilt, p.y + p.tilt + p.r); ctxConf.stroke();
+            });
+        }
+
+        // INIT
+        window.onload = function() {
+            renderQuizzes();
+            initChart();
+            renderArray();
+            startBugGame();
+        };
+
+    </script>
+</body>
+</html>
